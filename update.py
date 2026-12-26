@@ -98,7 +98,7 @@ def apply(version: str) -> None:
     replace(Path("pyproject.toml"), PIN, version)
     replace(Path("README.md"), REV, version)
     # The current version has nothing to commit when only its tag is missing.
-    if git("status", "--porcelain", "--untracked-files=no"):
+    if git("diff", "--name-only", "HEAD"):
         git("commit", "--all", "--message", f"guardlint {version}")
     git("tag", f"v{version}")
 

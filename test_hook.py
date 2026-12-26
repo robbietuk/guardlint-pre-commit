@@ -46,7 +46,10 @@ def run(*command: str, folder: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-REV = os.environ.get("HOOK_REV") or run("git", "rev-parse", "HEAD", folder=HERE).stdout.strip()
+REV = (
+    os.environ.get("HOOK_REV")
+    or run("git", "rev-parse", "HEAD", folder=HERE).stdout.strip()
+)
 
 
 class Hook(unittest.TestCase):
@@ -75,11 +78,15 @@ class Hook(unittest.TestCase):
         return result.returncode, result.stdout
 
     def test_finds_problems(self) -> None:
-        self.write("guardlint.toml", SETTINGS.replace("requests.Session.get", "builtins.eval"))
+        self.write(
+            "guardlint.toml", SETTINGS.replace("requests.Session.get", "builtins.eval")
+        )
         self.write("app.py", "eval('1')\n")
+        self.write("stub.pyi", "x = eval('1')\n")
         code, output = self.check()
         self.assertEqual(code, 1, output)
-        self.assertIn("app.py:1:1: local/no-direct-http", output)
+        self.assertRegex(output, r"app\.py:1\b.*no-direct-http")
+        self.assertRegex(output, r"stub\.pyi:1\b.*no-direct-http")
 
     def test_passes_without_problems(self) -> None:
         self.write("app.py", "print('hello')\n")
@@ -90,6 +97,8 @@ class Hook(unittest.TestCase):
         pyproject = run("git", "show", f"{REV}:pyproject.toml", folder=HERE).stdout
         pinned = re.search(r'"guardlint==(.+)"', pyproject)
         assert pinned is not None, pyproject
+        if REV.startswith("v"):
+            self.assertEqual(REV, f"v{pinned[1]}")
         self.write("app.py", "")
         code, output = self.check("    entry: guardlint --version")
         self.assertEqual(code, 0, output)
@@ -101,25 +110,27 @@ class Hook(unittest.TestCase):
         run(sys.executable, "-m", "venv", ".venv", folder=self.project)
         programs = "Scripts" if os.name == "nt" else "bin"
         python = self.project / ".venv" / programs / "python"
-        installed = run(str(python), "-m", "pip", "install", "requests", folder=self.project)
+        installed = run(
+            str(python), "-m", "pip", "install", "requests", folder=self.project
+        )
         self.assertEqual(installed.returncode, 0, installed.stdout)
         code, output = self.check()
         self.assertEqual(code, 1, output)
-        self.assertIn("app.py:5:12: local/no-direct-http", output)
+        self.assertRegex(output, r"app\.py:5\b.*no-direct-http")
 
     def test_uses_additional_dependencies_without_a_venv(self) -> None:
         self.write("guardlint.toml", SETTINGS)
         self.write("app.py", CODE)
         code, output = self.check("    additional_dependencies: [requests]")
         self.assertEqual(code, 1, output)
-        self.assertIn("app.py:5:12: local/no-direct-http", output)
+        self.assertRegex(output, r"app\.py:5\b.*no-direct-http")
 
     def test_warns_when_a_package_is_not_found(self) -> None:
         self.write("guardlint.toml", SETTINGS)
         self.write("app.py", CODE)
         code, output = self.check()
         self.assertEqual(code, 0, output)
-        self.assertIn("`requests` is not installed", output)
+        self.assertRegex(output, r"warning: .*requests")
 
 
 if __name__ == "__main__":

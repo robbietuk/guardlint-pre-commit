@@ -22,7 +22,8 @@ pre-commit run guardlint --all-files
 ```
 
 The version of this repository is the version of guardlint. `pre-commit autoupdate` moves to the
-newest one. The hook needs Python 3.10 or newer.
+newest one. If you also run guardlint yourself or in CI, install the same version there, because a new one can
+find more. The hook needs Python 3.10 or newer.
 
 ## Where it looks for your packages
 
@@ -44,7 +45,7 @@ when a rule names a package that it can't see. Do one of these:
   [`python`](https://github.com/robbietuk/guardlint/blob/main/docs/configuration.md) in
   guardlint's settings to its path.
 - Install guardlint in your environment, and use
-  [the hook that runs it from there](https://github.com/robbietuk/guardlint#add-it-to-pre-commit).
+  [the hook that runs it from there](https://github.com/robbietuk/guardlint/blob/main/docs/configuration.md#pre-commit).
 
 Rules written in Python run with the Python of the same environment, so the same goes for the packages they
 import.
@@ -52,11 +53,16 @@ import.
 ## How this repository is updated
 
 Nothing here is edited for a release. Every six hours the
-[*Follow PyPI*](https://github.com/robbietuk/guardlint-pre-commit/actions/workflows/update.yml) workflow looks for new
-versions of guardlint, tests the hook with them, and adds a commit and a tag for each.
+[*Follow PyPI*](https://github.com/robbietuk/guardlint-pre-commit/actions/workflows/update.yml) workflow looks for the
+newest version of guardlint on PyPI. Once that has a package for every system, the workflow tests the hook
+with it on Linux, macOS and Windows, and adds a commit and a tag. A version that was replaced
+before the workflow ran gets no tag, and neither does one that fails the tests. The next version is tried all the same.
 
-GitHub turns the schedule off when a repository has had no activity for 60 days. After a release
-of guardlint, check that its tag is here. If it isn't, enable the workflow on that page and press
-*Run workflow*.
+After a release of guardlint, check that its tag is here. If it isn't, look at the last run on that page:
+
+- **There is no recent run:** GitHub turns the schedule off when a repository has had no activity for 60 days.
+  Enable the workflow and press *Run workflow*.
+- **The tests failed:** fix what they found, here or in a new version of guardlint.
+- **It found no new version:** the first job names any system that has no package yet.
 
 Please report problems in [guardlint's issues](https://github.com/robbietuk/guardlint/issues).

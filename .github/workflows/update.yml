@@ -1,6 +1,6 @@
 name: Follow PyPI
 
-# Adds a commit and a tag for each new version of guardlint on PyPI. Start it by hand to not wait.
+# Adds a commit and a tag for the newest guardlint on PyPI. Start it by hand to not wait.
 on:
   schedule:
     - cron: "23 */6 * * *"
@@ -19,50 +19,56 @@ env:
   GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
 
 jobs:
-  test:
-    name: Test new versions
+  find:
+    name: Look for a new version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      tags: ${{ steps.update.outputs.tags }}
+      version: ${{ steps.find.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # With the tags.
-      - id: update
+          persist-credentials: false
+      - id: find
         run: |
-          tags="$(python3 update.py)"
-          echo "tags=${tags//$'\n'/ }" | tee -a "$GITHUB_OUTPUT"
-      - if: steps.update.outputs.tags
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      # A push by a workflow starts no other workflow, so the tests have to run here.
-      - if: steps.update.outputs.tags
-        env:
-          TAGS: ${{ steps.update.outputs.tags }}
-        run: |
-          for tag in $TAGS; do
-            HOOK_REV="$tag" uv run --no-project --with pre-commit --python 3.13 python -m unittest -v
-          done
+          version="$(python3 update.py find)"
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
 
-  # Apart from the tests, so that no installed package runs with permission to push.
-  push:
-    name: Push them
-    needs: test
-    if: needs.test.outputs.tags
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  # A push by a workflow starts no other workflow, so the tests have to run here.
+  test:
+    name: Test it (${{ matrix.os }})
+    needs: find
+    if: needs.find.outputs.version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.find.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - env:
-          TESTED: ${{ needs.test.outputs.tags }}
-        run: |
-          tags="$(python3 update.py)"
-          if [ "${tags//$'\n'/ }" != "$TESTED" ]; then
-            echo "::error::PyPI changed during the tests. The next run tries again."
-            exit 1
-          fi
-          # shellcheck disable=SC2086 # One argument for each tag.
-          git push --atomic origin HEAD:refs/heads/main $TESTED
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: uv run --no-project --python 3.13 python update.py apply "$VERSION"
+      - run: HOOK_REV="v$VERSION" uv run --no-project --with pre-commit --python 3.13 python -m unittest -v
+
+  # Apart from the tests, so that no installed package runs with permission to push.
+  push:
+    name: Push it
+    needs: [find, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.find.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          python3 update.py apply "$VERSION"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
